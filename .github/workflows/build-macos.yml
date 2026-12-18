@@ -67,7 +67,7 @@ jobs:
           df -h
           echo "::endgroup::"
 
-      - run: yarn start --node-range node${{ matrix.target-node }} --arch x64 --output dist
+      - run: yarn start --node-range node${{ matrix.target-node }} --arch x64 --output dist --force-build
         env:
           # bare command names so they resolve to the ccache shims placed first in PATH
           CC: clang
@@ -160,7 +160,7 @@ jobs:
           df -h
           echo "::endgroup::"
 
-      - run: yarn start --node-range node${{ matrix.target-node }} --arch arm64 --output dist
+      - run: yarn start --node-range node${{ matrix.target-node }} --arch arm64 --output dist --force-build
         env:
           # bare command names so they resolve to the ccache shims placed first in PATH
           CC: clang

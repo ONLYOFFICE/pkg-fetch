@@ -20,20 +20,43 @@ import { downloadUrl, hash, plusx } from './utils';
 import patchesJson from '../patches/patches.json';
 import { version } from '../package.json';
 
+// ONLYOFFICE fork: binaries are looked up in the fork's releases first
+// (built by .github/workflows/release-onlyoffice.yml), then upstream.
+// PKG_FETCH_RELEASES_URL overrides the first location (e.g. a mirror).
+const RELEASE_URLS = [
+  process.env.PKG_FETCH_RELEASES_URL ||
+    'https://github.com/ONLYOFFICE/pkg-fetch/releases/download',
+  'https://github.com/yao-pkg/pkg-fetch/releases/download',
+];
+
 async function download(
   { tag, name }: Remote,
   local: string
-): Promise<boolean> {
-  const url = `https://github.com/yao-pkg/pkg-fetch/releases/download/${tag}/${name}`;
+): Promise<'ok' | 'missing' | 'mismatch'> {
+  let result: 'missing' | 'mismatch' = 'missing';
 
-  try {
-    await downloadUrl(url, local);
-    await plusx(local);
-  } catch {
-    return false;
+  for (const base of RELEASE_URLS) {
+    const url = `${base.replace(/\/+$/, '')}/${tag}/${name}`;
+
+    try {
+      await downloadUrl(url, local);
+      await plusx(local);
+    } catch {
+      continue;
+    }
+
+    // Upstream binaries carry upstream hashes; skip any copy whose hash does
+    // not match the expected one and try the next location.
+    if ((await hash(local)) === EXPECTED_HASHES[name]) {
+      return 'ok';
+    }
+
+    log.info(`Binary hash does NOT match for ${url}, trying next source...`);
+    unlinkSync(local);
+    result = 'mismatch';
   }
 
-  return true;
+  return result;
 }
 
 async function exists(file: string) {
@@ -149,12 +172,13 @@ export async function need(opts: NeedOptions) {
   if (!forceBuild) {
     if (dryRun) return 'fetched';
 
-    if (await download(remote, fetched)) {
-      if ((await hash(fetched)) === EXPECTED_HASHES[remote.name]) {
-        return fetched;
-      }
+    const downloaded = await download(remote, fetched);
 
-      unlinkSync(fetched);
+    if (downloaded === 'ok') {
+      return fetched;
+    }
+
+    if (downloaded === 'mismatch') {
       throw wasReported('Binary hash does NOT match.');
     }
 

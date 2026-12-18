@@ -1,3 +1,44 @@
+# pkg-fetch (ONLYOFFICE fork)
+
+Fork of [yao-pkg/pkg-fetch](https://github.com/yao-pkg/pkg-fetch) that builds the patched Node.js
+base binaries for [pkg](https://github.com/yao-pkg/pkg) with GitHub Actions in this repository, so
+ONLYOFFICE does not depend on upstream publishing them and does not build Node.js while packaging.
+
+Differences from upstream:
+
+- `lib/index.ts` downloads binaries from this repository's releases first
+  (`https://github.com/ONLYOFFICE/pkg-fetch/releases/download/<tag>/...`, override with
+  `PKG_FETCH_RELEASES_URL`), then from upstream. Each binary is checked against
+  `lib/expected-shas.json`, which holds the hashes of the binaries built here.
+- Build workflows and Dockerfiles always build from source (`--force-build`).
+- Workflow **ONLYOFFICE: build binaries and release** (`release-onlyoffice.yml`, run by hand):
+  builds every platform, uploads the binaries to the release `v<major>.<minor>` of `package.json`
+  (currently `v3.6`), commits the new hashes to `main` and attaches an npm tarball
+  `yao-pkg-pkg-fetch-<version>-onlyoffice.<run>.tgz` of this package.
+
+### Using it with pkg
+
+Point pkg's dependency to the tarball from the release (the release notes give the exact line):
+
+```json
+// package.json of the project that runs pkg (npm)
+"overrides": { "@yao-pkg/pkg-fetch": "https://github.com/ONLYOFFICE/pkg-fetch/releases/download/v3.6/yao-pkg-pkg-fetch-3.6.10-onlyoffice.N.tgz" }
+// yarn 1: the same value under "resolutions"
+```
+
+Nothing else changes: `pkg` downloads the binaries from this repository into `~/.pkg-cache`.
+A pkg release that needs a different pkg-fetch minor version (other release tag) needs this fork
+updated from upstream first.
+
+### Updating
+
+1. New Node.js version: run **Create new Node.js patch** (`patch-node.yml`) with the version, merge
+   the pull request it opens (it needs _Allow GitHub Actions to create pull requests_).
+2. Sync with upstream: _Sync fork_ on GitHub, or merge `yao-pkg/pkg-fetch` `main`.
+3. Run **ONLYOFFICE: build binaries and release** and switch the `overrides` URL to the new tarball.
+
+---
+
 # pkg-fetch
 
 [![npm version](https://img.shields.io/npm/v/@yao-pkg/pkg-fetch)](https://www.npmjs.com/package/@yao-pkg/pkg-fetch)

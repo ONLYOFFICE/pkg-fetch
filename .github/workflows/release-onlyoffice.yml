@@ -1,0 +1,132 @@
+# ONLYOFFICE fork: build Node.js base binaries from source for every
+# platform, publish them to the rolling release of this repository
+# (tag v<major>.<minor> of package.json, the tag pkg-fetch downloads from),
+# record their hashes in lib/expected-shas.json and attach an npm tarball of
+# this pkg-fetch that pkg can use instead of @yao-pkg/pkg-fetch.
+name: 'ONLYOFFICE: build binaries and release'
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release-onlyoffice
+  cancel-in-progress: false
+
+jobs:
+  build-alpine:
+    uses: ./.github/workflows/build-alpine.yml
+  build-linux:
+    uses: ./.github/workflows/build-linux.yml
+  build-linuxstatic:
+    uses: ./.github/workflows/build-linuxstatic.yml
+  build-macos:
+    uses: ./.github/workflows/build-macos.yml
+  build-windows:
+    uses: ./.github/workflows/build-windows.yml
+
+  release:
+    # Publish whatever was built even if some platform failed: the missing
+    # binaries keep falling back to the upstream release.
+    if: ${{ !cancelled() }}
+    needs: [build-alpine, build-linux, build-linuxstatic, build-macos, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: yarn
+
+      - run: yarn install --ignore-engines
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: downloaded-artifacts
+          pattern: '!*.dockerbuild'
+
+      - name: Collect binaries
+        run: |
+          set -e
+          mkdir -p artifact-binaries artifact-shas
+          find downloaded-artifacts -type f -name '*.sha256sum' -exec mv {} artifact-shas/ \;
+          find downloaded-artifacts -type f -exec mv {} artifact-binaries/ \;
+          if [ -z "$(ls artifact-shas)" ]; then
+            echo "::error::No binaries were built"
+            exit 1
+          fi
+          cd artifact-binaries
+          cat ../artifact-shas/*.sha256sum | sha256sum --check
+          cd ..
+          cat artifact-shas/*.sha256sum > "$RUNNER_TEMP/new-shas.txt"
+          {
+            echo "### Binaries built by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo '```'
+            cat "$RUNNER_TEMP/new-shas.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/notes.md"
+
+      - name: Update expected shas
+        run: |
+          set -e
+          yarn build
+          node lib-es5/parse-update-shas.js "$RUNNER_TEMP/new-shas.txt"
+          yarn updateExpected
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shas.txt lib/expected-shas.json
+          if git diff --cached --quiet; then
+            echo "Expected shas unchanged"
+          else
+            git commit -m "fix: update expected shas (ONLYOFFICE build ${GITHUB_RUN_NUMBER})"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+          echo "COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Pack npm tarball
+        run: |
+          set -e
+          BASE=$(node -p "require('./package.json').version")
+          VERSION="${BASE}-onlyoffice.${GITHUB_RUN_NUMBER}"
+          TAG=$(node -p "const v=require('./package.json').version.split('.');'v'+v[0]+'.'+v[1]")
+          npm version "$VERSION" --no-git-tag-version
+          yarn build
+          npm pack --pack-destination "$RUNNER_TEMP"
+          TGZ="$RUNNER_TEMP/yao-pkg-pkg-fetch-${VERSION}.tgz"
+          test -f "$TGZ"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TGZ=$TGZ" >> "$GITHUB_ENV"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "$TGZ")"
+          {
+            echo
+            echo "### npm package $VERSION"
+            echo "Commit: $COMMIT"
+            echo
+            echo '```json'
+            echo "\"overrides\": { \"@yao-pkg/pkg-fetch\": \"$URL\" }"
+            echo '```'
+          } >> "$RUNNER_TEMP/notes.md"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release view "$TAG" --json body --jq '.body // ""' > "$RUNNER_TEMP/body.md"
+            printf '\n---\n' >> "$RUNNER_TEMP/body.md"
+            cat "$RUNNER_TEMP/notes.md" >> "$RUNNER_TEMP/body.md"
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/body.md"
+          else
+            gh release create "$TAG" --title "$TAG (ONLYOFFICE)" --target "$COMMIT" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload "$TAG" artifact-binaries/* artifact-shas/* "$TGZ" --clobber
+          echo "Release: $(gh release view "$TAG" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
+          echo "npm tarball: $URL" >> "$GITHUB_STEP_SUMMARY"
