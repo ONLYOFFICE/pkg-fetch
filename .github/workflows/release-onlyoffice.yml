@@ -7,6 +7,11 @@ name: 'ONLYOFFICE: build binaries and release'
 
 on:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: 'Platforms to build (space-separated): alpine linux linuxstatic macos windows'
+        default: 'alpine linux linuxstatic macos windows'
+        type: string
 
 concurrency:
   group: release-onlyoffice
@@ -14,14 +19,19 @@ concurrency:
 
 jobs:
   build-alpine:
+    if: contains(format(' {0} ', inputs.platforms), ' alpine ')
     uses: ./.github/workflows/build-alpine.yml
   build-linux:
+    if: contains(format(' {0} ', inputs.platforms), ' linux ')
     uses: ./.github/workflows/build-linux.yml
   build-linuxstatic:
+    if: contains(format(' {0} ', inputs.platforms), ' linuxstatic ')
     uses: ./.github/workflows/build-linuxstatic.yml
   build-macos:
+    if: contains(format(' {0} ', inputs.platforms), ' macos ')
     uses: ./.github/workflows/build-macos.yml
   build-windows:
+    if: contains(format(' {0} ', inputs.platforms), ' windows ')
     uses: ./.github/workflows/build-windows.yml
 
   release:

@@ -48,15 +48,26 @@ jobs:
         run: |
           pip install setuptools
 
-      # ccache speeds up rebuilds; GNU make v4 fixes `make -j N`
-      # (https://github.com/nodejs/node/issues/53176#issuecomment-2134740862)
-      - name: Install build tools (ccache, GNU make)
-        run: brew install ccache make
-
-      - name: Put build tools first in PATH
+      # GNU make v4 fixes `make -j N`
+      # (https://github.com/nodejs/node/issues/53176#issuecomment-2134740862).
+      # ONLYOFFICE fork: Homebrew no longer ships bottles for macOS Intel and
+      # builds ccache with all its dependencies from source, which takes more
+      # than the 6h job limit. Build GNU make from its tarball instead and
+      # compile without ccache.
+      - name: Install GNU make
         run: |
-          echo "$(brew --prefix)/opt/make/libexec/gnubin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix)/opt/ccache/libexec" >> "$GITHUB_PATH"
+          set -e
+          curl -fsSL https://ftpmirror.gnu.org/gnu/make/make-4.4.1.tar.gz -o make.tar.gz \
+            || curl -fsSL https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz -o make.tar.gz
+          echo "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3  make.tar.gz" | shasum -a 256 -c
+          tar xzf make.tar.gz
+          cd make-4.4.1
+          ./configure --prefix="$RUNNER_TEMP/gnumake" >/dev/null
+          make -j4 >/dev/null
+          make install >/dev/null
+          echo "$RUNNER_TEMP/gnumake/bin" >> "$GITHUB_PATH"
+          cd ..
+          rm -rf make-4.4.1 make.tar.gz
 
       # Remove unneeded stuff to free up build space (from Node https://github.com/nodejs/build/issues/3878)
       - name: Cleanup before build
@@ -68,6 +79,7 @@ jobs:
           echo "::endgroup::"
 
       - run: yarn start --node-range node${{ matrix.target-node }} --arch x64 --output dist --force-build
+        timeout-minutes: 330
         env:
           # bare command names so they resolve to the ccache shims placed first in PATH
           CC: clang
