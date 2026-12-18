@@ -1,5 +1,5 @@
-# ONLYOFFICE fork: build Node.js base binaries from source for every
-# platform, publish them to the rolling release of this repository
+# ONLYOFFICE fork: build Node.js base binaries from source for Linux and
+# Windows (x64, arm64), publish them to the rolling release of this repository
 # (tag v<major>.<minor> of package.json, the tag pkg-fetch downloads from),
 # record their hashes in lib/expected-shas.json and attach an npm tarball of
 # this pkg-fetch that pkg can use instead of @yao-pkg/pkg-fetch.
@@ -8,9 +8,9 @@ name: 'ONLYOFFICE: build binaries and release'
 on:
   workflow_dispatch:
     inputs:
-      platforms:
-        description: 'Platforms to build (space-separated): alpine linux linuxstatic macos windows'
-        default: 'alpine linux linuxstatic macos windows'
+      nodes:
+        description: 'Node.js major versions to build, as a JSON array'
+        default: '[22, 24, 26]'
         type: string
 
 concurrency:
@@ -18,27 +18,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-alpine:
-    if: contains(format(' {0} ', inputs.platforms), ' alpine ')
-    uses: ./.github/workflows/build-alpine.yml
+  # ONLYOFFICE needs Linux and Windows, x64 and arm64. Other platforms keep
+  # being downloaded from the upstream release.
   build-linux:
-    if: contains(format(' {0} ', inputs.platforms), ' linux ')
     uses: ./.github/workflows/build-linux.yml
-  build-linuxstatic:
-    if: contains(format(' {0} ', inputs.platforms), ' linuxstatic ')
-    uses: ./.github/workflows/build-linuxstatic.yml
-  build-macos:
-    if: contains(format(' {0} ', inputs.platforms), ' macos ')
-    uses: ./.github/workflows/build-macos.yml
+    with:
+      nodes: ${{ inputs.nodes }}
   build-windows:
-    if: contains(format(' {0} ', inputs.platforms), ' windows ')
     uses: ./.github/workflows/build-windows.yml
+    with:
+      nodes: ${{ inputs.nodes }}
 
   release:
     # Publish whatever was built even if some platform failed: the missing
     # binaries keep falling back to the upstream release.
     if: ${{ !cancelled() }}
-    needs: [build-alpine, build-linux, build-linuxstatic, build-macos, build-windows]
+    needs: [build-linux, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

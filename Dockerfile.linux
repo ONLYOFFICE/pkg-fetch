@@ -18,7 +18,7 @@ RUN dnf upgrade -y
 RUN dnf install -y \
     gcc-toolset-13 glibc-headers kernel-headers \
     make patch python2 \
-    python3.12
+    python3.12 ccache
 
 RUN alternatives --set python3 /usr/bin/python3.12
 
@@ -33,8 +33,20 @@ ARG PKG_FETCH_OPTION_n
 
 RUN yarn install --ignore-engines
 
-RUN source /opt/rh/gcc-toolset-13/enable && \
-    yarn start --node-range $PKG_FETCH_OPTION_n --output dist --force-build
+# ONLYOFFICE fork: compile through ccache; /root/.ccache is a BuildKit cache
+# mount that the workflow restores from and saves to actions/cache.
+ENV CCACHE_DIR=/root/.ccache \
+    CCACHE_BASEDIR=/root \
+    CCACHE_COMPILERCHECK=content \
+    CCACHE_MAXSIZE=1500M \
+    PKG_BUILD_PATH=/root/pkg-build
+
+RUN --mount=type=cache,id=ccache,target=/root/.ccache \
+    source /opt/rh/gcc-toolset-13/enable && \
+    export CC="ccache gcc" CXX="ccache g++" && \
+    ccache --zero-stats && \
+    yarn start --node-range $PKG_FETCH_OPTION_n --output dist --force-build && \
+    ccache --show-stats
 
 FROM scratch
 COPY --from=build /root/pkg-fetch/dist /

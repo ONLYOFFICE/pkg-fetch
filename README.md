@@ -11,8 +11,11 @@ Differences from upstream:
   `PKG_FETCH_RELEASES_URL`), then from upstream. Each binary is checked against
   `lib/expected-shas.json`, which holds the hashes of the binaries built here.
 - Build workflows and Dockerfiles always build from source (`--force-build`).
-- Workflow **ONLYOFFICE: build binaries and release** (`release-onlyoffice.yml`, run by hand):
-  builds every platform, uploads the binaries to the release `v<major>.<minor>` of `package.json`
+- Linux builds go through ccache kept in the Actions cache, so rebuilds and new patch versions of
+  Node.js compile much faster.
+- Workflow **ONLYOFFICE: build binaries and release** (`release-onlyoffice.yml`, run by hand,
+  input `nodes` picks the Node.js major versions): builds Linux and Windows, x64 and arm64 (the
+  other platforms are still downloaded from upstream), uploads the binaries to the release `v<major>.<minor>` of `package.json`
   (currently `v3.6`), commits the new hashes to `main` and attaches an npm tarball
   `yao-pkg-pkg-fetch-<version>-onlyoffice.<run>.tgz` of this package.
 
