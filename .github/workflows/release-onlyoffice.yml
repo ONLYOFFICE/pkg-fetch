@@ -10,7 +10,7 @@ on:
     inputs:
       nodes:
         description: 'Node.js major versions to build, as a JSON array'
-        default: '[20, 22, 24, 26]'
+        default: '[22, 24, 26]'
         type: string
 
 concurrency:
